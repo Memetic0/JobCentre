@@ -1,0 +1,44 @@
+version: '3.8'
+
+services:
+  hub:
+    build:
+      context: .
+      dockerfile: src/JobCentre.Hub/Dockerfile
+    container_name: jobcentre-hub
+    ports:
+      - "5000:5000"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:5000
+    networks:
+      - jobcentre
+
+  worker:
+    build:
+      context: .
+      dockerfile: examples/ExampleWorker/Dockerfile
+    container_name: jobcentre-worker
+    environment:
+      - HUB_URL=http://hub:5000/jobcentrehub
+      - SERVICE_NAME=example-worker
+    networks:
+      - jobcentre
+
+  gateway:
+    build:
+      context: .
+      dockerfile: examples/ExampleGateway/Dockerfile
+    container_name: jobcentre-gateway
+    ports:
+      - "5001:5001"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:5001
+      - HUB_URL=http://hub:5000
+    networks:
+      - jobcentre
+
+networks:
+  jobcentre:
+    driver: bridge

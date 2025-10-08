@@ -1,0 +1,146 @@
+.jobs {
+  padding: 40px;
+}
+
+.jobs-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 40px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+.jobs-header h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 5px;
+}
+
+.filters {
+  display: flex;
+  gap: 0;
+}
+
+.filters button {
+  padding: 10px 20px;
+  border: 1px solid var(--border);
+  background: var(--bg-alt);
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 11px;
+  font-family: 'Courier New', monospace;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  transition: all 0.15s;
+}
+
+.filters button:hover {
+  background: var(--bg-raised);
+  color: var(--text);
+}
+
+.filters button.active {
+  background: var(--bg);
+  color: var(--text);
+  font-weight: bold;
+  border-left: 2px solid var(--text);
+}
+
+.jobs-table-container {
+  border: 1px solid var(--border);
+  overflow-x: auto;
+}
+
+.jobs-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.jobs-table thead {
+  background: var(--bg-alt);
+  border-bottom: 1px solid var(--border);
+}
+
+.jobs-table th {
+  text-align: left;
+  padding: 16px 20px;
+  font-weight: bold;
+  color: var(--text-dim);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+}
+
+.jobs-table td {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.jobs-table tbody tr {
+  background: var(--bg-alt);
+  transition: background 0.15s;
+}
+
+.jobs-table tbody tr:hover {
+  background: var(--bg-raised);
+}
+
+.job-id {
+  color: var(--text-dim);
+}
+
+.function-name {
+  font-weight: bold;
+  color: var(--text);
+}
+
+.status {
+  padding: 4px 8px;
+  font-size: 10px;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  border: 1px solid;
+}
+
+.status.success {
+  color: var(--success);
+  border-color: var(--success);
+}
+
+.status.error {
+  color: var(--error);
+  border-color: var(--error);
+}
+
+.status.processing {
+  color: var(--processing);
+  border-color: var(--processing);
+}
+
+.status.pending {
+  color: var(--warning);
+  border-color: var(--warning);
+}
+
+.priority {
+  padding: 4px 8px;
+  font-size: 10px;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+
+.timestamp, .duration {
+  color: var(--text-dim);
+  font-size: 11px;
+}
