@@ -1,5 +1,6 @@
-using ExampleGateway.Services;
+using JobCentre.Gateway;
 using JobCentre.Shared.Models;
+using ExampleShared.Contracts;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Cryptography;
 using System.Text;
@@ -10,14 +11,14 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-// Add JobCentre client for submitting jobs
+// Add JobCentre Gateway client
 var hubUrl = builder.Configuration.GetValue<string>("HUB_URL") ?? "http://localhost:5000";
 builder.Services.AddHttpClient("JobCentreHub", client =>
 {
     client.BaseAddress = new Uri(hubUrl);
 });
 
-builder.Services.AddSingleton<JobSubmissionService>();
+builder.Services.AddSingleton<JobCentreGateway>();
 builder.Services.AddHostedService<MD5JobSchedulerService>();
 
 var app = builder.Build();
@@ -32,61 +33,68 @@ app.UseHttpsRedirection();
 app.UseAuthorization();
 app.MapControllers();
 
-// Example endpoints
-app.MapPost("/orders", async (
-    [FromBody] CreateOrderRequest request,
-    [FromServices] JobSubmissionService jobService) =>
+// ============================================================
+// APPROACH 1: Shared Model Contracts
+// ============================================================
+app.MapPost("/api/hash-check", async (
+    [FromBody] MD5HashMatcherRequest request,
+    [FromServices] JobCentreGateway gateway) =>
 {
-    var jobRequest = new JobSubmissionRequest
-    {
-        FunctionName = "ProcessOrder",
-        Parameters = new Dictionary<string, object>
-        {
-            ["orderId"] = request.OrderId,
-            ["customerId"] = request.CustomerId,
-            ["priority"] = request.Priority ?? "normal"
-        },
-        Priority = request.Priority switch
-        {
-            "high" => JobPriority.High,
-            "low" => JobPriority.Low,
-            _ => JobPriority.Normal
-        }
-    };
-
-    var response = await jobService.SubmitJobAsync(jobRequest);
-    
+    var response = await gateway.SubmitJobAsync<MD5HashMatcherRequest, MD5HashMatcherResponse>(
+        request, JobPriority.Normal);
     return Results.Accepted($"/jobs/{response.JobId}", response);
 })
-.WithName("CreateOrder");
+.WithName("SubmitHashCheck");
 
-app.MapPost("/emails", async (
-    [FromBody] SendEmailRequest request,
-    [FromServices] JobSubmissionService jobService) =>
+// ============================================================
+// APPROACH 2: Magic Strings
+// ============================================================
+app.MapPost("/api/reverse-string", async (
+    [FromBody] ReverseStringRequest request,
+    [FromServices] JobCentreGateway gateway) =>
 {
     var jobRequest = new JobSubmissionRequest
     {
-        FunctionName = "SendEmail",
+        FunctionName = "StringReverser",
         Parameters = new Dictionary<string, object>
         {
-            ["to"] = request.To,
-            ["subject"] = request.Subject,
-            ["body"] = request.Body ?? ""
+            ["text"] = request.Text,
+            ["uppercase"] = request.Uppercase
         },
         Priority = JobPriority.Normal
     };
 
-    var response = await jobService.SubmitJobAsync(jobRequest);
-    
+    var response = await gateway.SubmitJobAsync(jobRequest);
     return Results.Accepted($"/jobs/{response.JobId}", response);
 })
-.WithName("SendEmail");
+.WithName("ReverseString");
 
+// ============================================================
+// APPROACH 3: Convention-based Descriptors
+// ============================================================
+app.MapPost("/api/count-words", async (
+    [FromBody] CountWordsRequest request,
+    [FromServices] JobCentreGateway gateway) =>
+{
+    var response = await gateway.SubmitJobAsync(
+        ChannelRegistry.Text.WordCounter.Function,
+        new Dictionary<string, object>
+        {
+            ["text"] = request.Text,
+            ["countUnique"] = request.CountUnique
+        },
+        JobPriority.Normal);
+
+    return Results.Accepted($"/jobs/{response.JobId}", response);
+})
+.WithName("CountWords");
+
+// Job status endpoint
 app.MapGet("/jobs/{jobId}", async (
     string jobId,
-    [FromServices] JobSubmissionService jobService) =>
+    [FromServices] JobCentreGateway gateway) =>
 {
-    var job = await jobService.GetJobStatusAsync(jobId);
+    var job = await gateway.GetJobStatusAsync(jobId);
     return job != null ? Results.Ok(job) : Results.NotFound();
 })
 .WithName("GetJobStatus");
@@ -94,35 +102,31 @@ app.MapGet("/jobs/{jobId}", async (
 app.Run();
 
 // Request models
-record CreateOrderRequest(string OrderId, string CustomerId, string? Priority);
-record SendEmailRequest(string To, string Subject, string? Body);
+record ReverseStringRequest(string Text, bool Uppercase = false);
+record CountWordsRequest(string Text, bool CountUnique = false);
 
 /// <summary>
-/// Background service that submits MD5 hash matching jobs every 30 seconds
+/// Background service that demonstrates all three approaches by submitting different job types
+/// Rotates through: Approach 1 (MD5), Approach 2 (StringReverser), Approach 3 (WordCounter)
 /// </summary>
-class MD5JobSchedulerService : BackgroundService
+class MD5JobSchedulerService(JobCentreGateway gateway, ILogger<MD5JobSchedulerService> logger) : BackgroundService
 {
-    private readonly JobSubmissionService _jobService;
-    private readonly ILogger<MD5JobSchedulerService> _logger;
-    private static readonly string[] Words = new[]
-    {
+    private readonly JobCentreGateway _gateway = gateway;
+    private readonly ILogger<MD5JobSchedulerService> _logger = logger;
+    private static readonly string[] Words =
+    [
         "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "theta", "iota", "kappa", "lambda",
         "sigma", "omega", "phoenix", "dragon", "tiger", "eagle", "falcon", "cobra", "viper", "raven",
         "storm", "thunder", "lightning", "blaze", "frost", "shadow", "light", "dark", "silver", "golden",
         "crimson", "azure", "emerald", "sapphire", "ruby", "diamond", "crystal", "steel", "iron", "bronze",
         "titan", "atlas", "hercules", "achilles", "perseus", "orion", "sirius", "vega", "nova", "nebula",
         "quantum", "proton", "neutron", "photon", "electron", "plasma", "fusion", "reactor", "catalyst", "nexus"
-    };
-
-    public MD5JobSchedulerService(JobSubmissionService jobService, ILogger<MD5JobSchedulerService> logger)
-    {
-        _jobService = jobService;
-        _logger = logger;
-    }
+    ];
+    private int _jobCounter = 0;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _logger.LogInformation("MD5 Job Scheduler starting...");
+        _logger.LogInformation("Multi-Approach Job Scheduler starting...");
 
         // Wait a bit for services to be ready
         await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
@@ -131,84 +135,141 @@ class MD5JobSchedulerService : BackgroundService
         {
             try
             {
-                // Submit 2-5 jobs
-                var jobCount = Random.Shared.Next(2, 6);
-                _logger.LogInformation("Submitting {Count} MD5 hash matching jobs", jobCount);
+                // Rotate through all three approaches
+                var approach = (_jobCounter % 3) + 1;
 
-                for (int i = 0; i < jobCount; i++)
+                switch (approach)
                 {
-                    await SubmitMD5Job(i + 1);
+                    case 1:
+                        _logger.LogInformation("=== Submitting Approach 1 job (Shared Contract) ===");
+                        await SubmitMD5Job();
+                        break;
+                    case 2:
+                        _logger.LogInformation("=== Submitting Approach 2 job (Magic Strings) ===");
+                        await SubmitStringReversalJob();
+                        break;
+                    case 3:
+                        _logger.LogInformation("=== Submitting Approach 3 job (Descriptors) ===");
+                        await SubmitWordCountJob();
+                        break;
                 }
 
-                // Wait 30 seconds before next batch
-                await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken);
+                _jobCounter++;
+
+                // Wait 10 seconds before next job
+                await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error submitting MD5 jobs");
+                _logger.LogError(ex, "Error submitting job");
                 await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
             }
         }
     }
 
-    private async Task SubmitMD5Job(int jobNumber)
+    // APPROACH 1: Shared Model Contract
+    private async Task SubmitMD5Job()
     {
-        // 25% success rate
-        bool shouldSucceed = Random.Shared.NextDouble() < 0.25;
-
-        // Generate 20-50 random strings
+        // Generate random strings
         var stringCount = Random.Shared.Next(20, 51);
         var strings = new List<string>();
 
         for (int i = 0; i < stringCount; i++)
         {
-            // Generate random string from words
             var wordCount = Random.Shared.Next(2, 5);
             var randomString = string.Join("-", Enumerable.Range(0, wordCount)
                 .Select(_ => Words[Random.Shared.Next(Words.Length)]));
             strings.Add(randomString);
         }
 
+        // 25% success rate
         string targetHash;
-        string? matchedString = null;
-
-        if (shouldSucceed)
+        if (Random.Shared.NextDouble() < 0.25)
         {
-            // Pick a random string from the list and compute its hash
             var randomIndex = Random.Shared.Next(strings.Count);
-            matchedString = strings[randomIndex];
-            targetHash = ComputeMD5Hash(matchedString);
-            _logger.LogInformation("Job #{JobNum}: Creating SUCCESSFUL job (hash of '{String}' at index {Index})", 
-                jobNumber, matchedString, randomIndex);
+            targetHash = ComputeMD5Hash(strings[randomIndex]);
+            _logger.LogInformation("Creating SUCCESSFUL MD5 job (hash will be FOUND)");
         }
         else
         {
-            // Generate a random hash that won't match any string
             targetHash = Guid.NewGuid().ToString("N");
-            _logger.LogInformation("Job #{JobNum}: Creating FAILING job (random hash: {Hash})", 
-                jobNumber, targetHash);
+            _logger.LogInformation("Creating FAILING MD5 job (hash will be NOT FOUND)");
         }
 
-        // Join strings with colons
-        var colonSeparatedStrings = string.Join(":", strings);
+        // Use strongly-typed contract (Approach 1)
+        var request = new MD5HashMatcherRequest
+        {
+            Strings = string.Join(":", strings),
+            Hash = targetHash
+        };
 
+        var response = await _gateway.SubmitJobAsync<MD5HashMatcherRequest, MD5HashMatcherResponse>(
+            request,
+            JobPriority.Normal);
+
+        _logger.LogInformation("Approach 1 job submitted: {JobId}", response.JobId);
+    }
+
+    // APPROACH 2: Magic Strings
+    private async Task SubmitStringReversalJob()
+    {
+        // Generate random text
+        var wordCount = Random.Shared.Next(3, 8);
+        var text = string.Join(" ", Enumerable.Range(0, wordCount)
+            .Select(_ => Words[Random.Shared.Next(Words.Length)]));
+
+        var uppercase = Random.Shared.NextDouble() < 0.3;
+
+        _logger.LogInformation("Reversing text: '{Text}' (uppercase: {Upper})", text, uppercase);
+
+        // Use magic strings (Approach 2)
         var jobRequest = new JobSubmissionRequest
         {
-            FunctionName = "MD5HashMatcher",
+            FunctionName = "StringReverser",
             Parameters = new Dictionary<string, object>
             {
-                ["strings"] = colonSeparatedStrings,
-                ["hash"] = targetHash
+                ["text"] = text,
+                ["uppercase"] = uppercase
             },
             Priority = JobPriority.Normal
         };
 
-        var response = await _jobService.SubmitJobAsync(jobRequest);
-        _logger.LogInformation("Job #{JobNum} submitted: {JobId} (strings: {Count}, expected: {Result})", 
-            jobNumber, 
-            response.JobId, 
-            stringCount,
-            shouldSucceed ? "FOUND" : "NOT FOUND");
+        var response = await _gateway.SubmitJobAsync(jobRequest);
+
+        _logger.LogInformation("Approach 2 job submitted: {JobId}", response.JobId);
+    }
+
+    // APPROACH 3: Convention-based Descriptors
+    private async Task SubmitWordCountJob()
+    {
+        // Generate random text
+        var sentenceCount = Random.Shared.Next(2, 5);
+        var sentences = new List<string>();
+
+        for (int i = 0; i < sentenceCount; i++)
+        {
+            var wordCount = Random.Shared.Next(5, 12);
+            var sentence = string.Join(" ", Enumerable.Range(0, wordCount)
+                .Select(_ => Words[Random.Shared.Next(Words.Length)]));
+            sentences.Add(sentence);
+        }
+
+        var text = string.Join(". ", sentences) + ".";
+        var countUnique = Random.Shared.NextDouble() < 0.5;
+
+        _logger.LogInformation("Counting words in text (unique: {CountUnique})", countUnique);
+
+        // Use descriptors (Approach 3)
+        var response = await _gateway.SubmitJobAsync(
+            ChannelRegistry.Text.WordCounter.Function,
+            new Dictionary<string, object>
+            {
+                ["text"] = text,
+                ["countUnique"] = countUnique
+            },
+            JobPriority.Normal);
+
+        _logger.LogInformation("Approach 3 job submitted: {JobId}", response.JobId);
     }
 
     private static string ComputeMD5Hash(string input)

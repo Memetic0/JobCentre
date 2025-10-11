@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\JobCentre.Client\JobCentre.Client.csproj" />
+    <ProjectReference Include="..\ExampleShared\ExampleShared.csproj" />
   </ItemGroup>
 
 </Project>

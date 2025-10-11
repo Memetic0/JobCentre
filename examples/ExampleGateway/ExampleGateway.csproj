@@ -13,6 +13,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\JobCentre.Shared\JobCentre.Shared.csproj" />
+    <ProjectReference Include="..\ExampleShared\ExampleShared.csproj" />
+    <ProjectReference Include="..\..\src\JobCentre.Gateway\JobCentre.Gateway.csproj" />
   </ItemGroup>
 
 </Project>

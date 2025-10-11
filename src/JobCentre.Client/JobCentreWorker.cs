@@ -27,7 +27,8 @@ public class JobCentreWorker : IAsyncDisposable
     }
 
     /// <summary>
-    /// Registers a function that this worker can execute
+    /// Approach 2: Registers a function using magic strings (existing approach)
+    /// Use when you don't have shared libraries and prefer simple string-based API
     /// </summary>
     public void RegisterFunction(
         string functionName,
